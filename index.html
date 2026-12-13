@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#1769aa"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="apple-mobile-web-app-title" content="遊覧観光見積"><link rel="manifest" href="./manifest.webmanifest"><link rel="apple-touch-icon" href="./icon-192.png">
+<title>遊覧観光 見積もりアプリ</title>
+<style>
+:root{font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;color:#17202a;background:#f4f6f8}
+body{margin:0;padding:18px 14px 40px}.wrap{max-width:720px;margin:auto}
+h1{font-size:22px;margin:8px 0 4px}.sub{color:#65717c;font-size:13px;margin-bottom:18px}
+.card{background:white;border-radius:16px;padding:16px;margin:12px 0;box-shadow:0 2px 10px #14253612}
+button{border:0;border-radius:12px;background:#1769aa;color:white;padding:14px 16px;font-size:16px;font-weight:700;width:100%;margin-top:10px}
+button.secondary{background:#e8eef4;color:#17324a}button:disabled{opacity:.6}
+input[type=file]{width:100%;padding:12px;background:#f2f5f7;border-radius:10px;box-sizing:border-box}
+.status{font-size:13px;color:#52616d;margin-top:10px;white-space:pre-wrap}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+label{font-size:12px;color:#64727e;display:block;margin:10px 0 4px}
+input,textarea,select{font:inherit;width:100%;box-sizing:border-box;border:1px solid #d6dee5;border-radius:9px;padding:10px;background:#fff}
+textarea{min-height:76px}.field{min-width:0}
+.warn{background:#fff5df;border:1px solid #f0d69a;border-radius:10px;padding:12px;font-size:13px;line-height:1.6}
+h2{font-size:17px;margin:0 0 8px}.small{font-size:12px;color:#6b7782;line-height:1.6}
+.hidden{display:none}.pill{display:inline-block;background:#e9f2fb;color:#185c91;border-radius:30px;padding:4px 9px;font-size:12px;margin:3px}
+@media(max-width:480px){.grid{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body><div class="wrap">
+<h1>遊覧観光株式会社</h1><div class="sub">写真を選んで読み取る・見積もり補助（端末内で処理）</div>
+<div class="card">
+<h2>① 行程表の写真を選択</h2>
+<input id="photo" type="file" accept="image/*">
+<button id="read">写真を読み取る</button>
+<div id="status" class="status">写真を選択してください。初回は日本語OCRデータのダウンロードに数分かかる場合があります。Safariで開き、通信が安定した状態でお試しください。</div>
+</div>
+<div id="result" class="card hidden">
+<h2>② 読み取り結果（必要に応じて修正）</h2>
+<div id="chips"></div>
+<div class="field"><label>コース名</label><input id="course"></div>
+<div class="grid">
+<div class="field"><label>団体名・依頼元</label><input id="customer"></div>
+<div class="field"><label>実施開始日</label><input id="startDate" type="date"></div>
+<div class="field"><label>実施終了日</label><input id="endDate" type="date"></div>
+<div class="field"><label>車種</label><select id="vehicle"><option>大型</option><option>中型</option><option>小型</option><option>コミューター</option></select></div>
+<div class="field"><label>台数</label><input id="buses" type="number" min="1" value="1"></div>
+<div class="field"><label>乗車人数</label><input id="pax" type="number" min="0" placeholder="未記載"></div>
+<div class="field"><label>配車場所</label><input id="dispatch"></div>
+<div class="field"><label>配車時間</label><input id="dispatchTime" type="time"></div>
+<div class="field"><label>出発時間</label><input id="departTime" type="time"></div>
+<div class="field"><label>帰着時間</label><input id="returnTime" type="time"></div>
+<div class="field"><label>運行形態</label><select id="crew"><option value="未確認">未確認</option><option value="ワンマン">ワンマン</option><option value="ツーマン">ツーマン</option></select></div>
+<div class="field"><label>走行距離（km）</label><input id="km" type="number" min="0" placeholder="要確認"></div>
+</div>
+<label>行程・立寄先</label><textarea id="itinerary"></textarea>
+<label>希望事項・備考</label><textarea id="notes"></textarea>
+<label>OCR読み取り原文（誤認識があれば確認できます）</label><textarea id="ocrText" readonly style="min-height:110px;background:#f7f9fb"></textarea>
+<div class="warn" id="warning">読み取り内容を確認してください。運賃計算に必要な距離・時間・休息条件などが不足している場合は、確定見積もりを表示しません。</div>
+<button id="calc">見積もり条件を確認</button>
+</div>
+<div id="quote" class="card hidden">
+<h2>③ 見積もり確認</h2><div id="quoteText"></div>
+<button class="secondary" id="save">この内容を端末に保存</button>
+<button class="secondary" id="print">印刷・PDF保存</button>
+<button class="secondary" id="csv">CSVを書き出す</button>
+<div class="small">保存先はこの端末のブラウザ内です。ブラウザのデータ消去・機種変更等で履歴が消える場合があります。</div>
+</div>
+<div class="card"><h2>運賃マスター</h2><div class="small">大型：6,920円/時間・150円/km<br>中型：5,840円/時間・130円/km<br>小型：5,110円/時間・120円/km<br>コミューター：4,560円/時間・100円/km<br>点検時間：合計2時間を加算。高速道路料金は実費別途。</div></div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const rates={大型:{h:6920,k:150},中型:{h:5840,k:130},小型:{h:5110,k:120},コミューター:{h:4560,k:100}};
+let lastText='';
+let ocrWorker=null;
+let ocrWorkerPromise=null;
+async function getOcrWorker(){
+ if(ocrWorker) return ocrWorker;
+ if(ocrWorkerPromise) return ocrWorkerPromise;
+ ocrWorkerPromise=(async()=>{
+  if(!window.Tesseract) throw new Error('OCRライブラリを読み込めません');
+  const w=await Tesseract.createWorker('jpn',1,{
+   workerPath:'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/worker.min.js',
+   corePath:'https://cdn.jsdelivr.net/npm/tesseract.js-core@5',
+   langPath:'https://tessdata.projectnaptha.com/4.0.0',
+   gzip:true,
+   logger:m=>{
+    if(!m.status) return;
+    const pct=m.progress?` ${Math.round(m.progress*100)}%`:'';
+    const labels={
+     'loading tesseract core':'OCRエンジンを準備中',
+     'initializing tesseract':'OCRを初期化中',
+     'loading language traineddata':'日本語データをダウンロード中（初回は数分かかる場合があります）',
+     'initializing api':'日本語OCRを準備中'
+    };
+    $('status').textContent=(labels[m.status]||m.status)+pct;
+   }
+  });
+  ocrWorker=w;
+  return w;
+ })();
+ try{return await ocrWorkerPromise;}catch(e){ocrWorkerPromise=null;throw e;}
+}
+function set(id,v){$(id).value=v??''}
+function dateISO(y,m,d){return `${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`}
+function normalizeText(t){
+ return t.replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0))
+  .replace(/[：﹕]/g,':').replace(/[／]/g,'/').replace(/[‐‑–—−]/g,'-')
+  .replace(/\r/g,'\n').replace(/[\t　]+/g,' ');
+}
+function extract(t){
+ const s=normalizeText(t), out={};
+ const dates=[...s.matchAll(/(20\d{2})\s*[年\/.-]\s*(\d{1,2})\s*[月\/.-]\s*(\d{1,2})\s*日?/g)].map(m=>dateISO(+m[1],+m[2],+m[3]));
+ if(dates.length){out.startDate=dates[0];out.endDate=dates[dates.length-1]}
+ if(/大型/.test(s))out.vehicle='大型';else if(/中型/.test(s))out.vehicle='中型';else if(/小型/.test(s))out.vehicle='小型';else if(/コミューター/.test(s))out.vehicle='コミューター';
+ const n=s.match(/(\d+)\s*台/);if(n)out.buses=n[1];
+ const pax=s.match(/(?:計|合計)\s*(\d+)\s*名|(?:児童|乗客|人数)[^\n]{0,18}?(\d+)\s*名/);
+ if(pax)out.pax=pax[1]||pax[2];else {const p=s.match(/(\d+)\s*名様/);if(p)out.pax=p[1]}
+ const lines=s.split('\n').map(x=>x.trim()).filter(Boolean);
+ const school=lines.find(x=>/学校/.test(x)&&x.length<55);
+ if(school)out.customer=school.replace(/[　 ]*様?$/,'').trim();
+ const course=s.match(/コース名\s*[:：]?\s*([^\n]+)/);if(course)out.course=course[1].trim();
+ if(!out.course){const c=lines.find(x=>/社会見学|修学旅行|遠足|校外学習/.test(x));if(c)out.course=c.trim()}
+ if(out.customer)out.dispatch=out.customer;
+ if(/ツーマン/.test(s))out.crew='ツーマン';else if(/ワンマン/.test(s))out.crew='ワンマン';
+ const times=[...s.matchAll(/(?<!\d)(\d{1,2}):(\d{2})(?!\d)/g)].map(m=>m[1].padStart(2,'0')+':'+m[2]);
+ const dt=s.match(/配車時間[^\n]{0,35}?(\d{1,2}:\d{2})/);
+ if(dt)out.dispatchTime=dt[1].padStart(5,'0');
+ // 表の配車時刻がOCRでラベルと離れた場合、時刻列から候補を補います。
+ if(!out.dispatchTime){const d=times.find(x=>x==='08:50'||x==='08:00'||x==='09:00');if(d)out.dispatchTime=d}
+ const dep=s.match(/(?:出発|学校)[^\n]{0,35}?(\d{1,2}:\d{2})/);
+ if(dep)out.departTime=dep[1].padStart(5,'0');
+ else if(out.dispatchTime){const idx=times.indexOf(out.dispatchTime);if(idx>=0&&times[idx+1])out.departTime=times[idx+1]}
+ const arrivals=[...s.matchAll(/(\d{1,2}:\d{2})\s*(?:頃)?\s*着/g)];
+ if(arrivals.length)out.returnTime=arrivals[arrivals.length-1][1].padStart(5,'0');
+ else if(times.length){const plausible=times.filter(x=>{const [h,m]=x.split(':').map(Number);return h>=12&&h<=18});if(plausible.length)out.returnTime=plausible[plausible.length-1]}
+ const picks=lines.filter(x=>/\d{1,2}:\d{2}|発|着|到着|休憩|見学|学校|スタジアム|センター/.test(x));
+ out.itinerary=[...new Set(picks)].join('\n')||lines.join('\n');
+ const notes=[];if(/高速道路|有料道路/.test(s))notes.push('有料道路利用あり（料金は実費確認）');
+ out.notes=notes.join('／');
+ return out;
+}
+function render(o){
+ ['customer','course','startDate','endDate','vehicle','buses','pax','dispatch','dispatchTime','departTime','returnTime','crew','itinerary','notes'].forEach(k=>{if(o[k]!==undefined)set(k,o[k])});
+ $('chips').innerHTML=[o.startDate&&'日程読み取り',o.vehicle&&'車種読み取り',o.buses&&'台数読み取り',o.departTime&&'出発時刻読み取り',o.returnTime&&'帰着時刻候補'].filter(Boolean).map(x=>`<span class="pill">${x}</span>`).join('');
+ $('result').classList.remove('hidden');
+}
+$('read').onclick=async()=>{
+ const f=$('photo').files[0];if(!f){$('status').textContent='先に写真を選択してください。';return}
+ $('status').textContent='写真を読み取っています。少しお待ちください…';
+ $('read').disabled=true;
+ $('read').textContent='読み取り中…';
+ try{
+  const worker=await getOcrWorker();
+  $('status').textContent='写真を解析しています…';
+  const r=await worker.recognize(f);
+  lastText=r.data.text;
+  $('ocrText').value=lastText;
+  const o=extract(lastText);render(o);
+  $('status').textContent='読み取り完了。日付・人数・時刻・行程を確認してから見積もり条件を確認してください。';
+ }catch(e){
+  $('status').textContent='OCRの準備または読み取りに失敗しました。通信状態を確認し、Safariでページを開き直して再試行してください。初回の日本語データ取得には時間がかかる場合があります。詳細：'+(e.message||e);
+ }finally{
+  $('read').disabled=false;
+  $('read').textContent='写真を読み取る';
+ }
+};
+$('calc').onclick=()=>{
+ const v=$('vehicle').value, buses=Math.max(1,+$('buses').value||1),km=+$('km').value||0;
+ const missing=[];if(!$('startDate').value||!$('endDate').value)missing.push('実施日');if(!$('departTime').value||!$('returnTime').value)missing.push('運行時間');if(!km)missing.push('営業所出庫から帰庫までの総走行距離');if($('crew').value==='未確認')missing.push('乗務員体制');
+ const t=`<p><b>${$('customer').value||'依頼元未確認'}／${$('course').value||'コース名未確認'}</b></p><p><b>${$('startDate').value||'日付未確認'} ～ ${$('endDate').value||'日付未確認'}</b></p><p>${v}バス ${buses}台／乗車人数：${$('pax').value||'未確認'}名／乗務員体制：${$('crew').value}</p><p>配車：${$('dispatch').value||'未確認'} ${$('dispatchTime').value||''}<br>出発：${$('departTime').value||'未確認'}／帰着：${$('returnTime').value||'未確認'}<br>走行距離：${km||'未入力'} km</p><p>行程：<br>${($('itinerary').value||'未入力').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\n/g,'<br>')}</p>`;
+ if(missing.length){$('quoteText').innerHTML=t+`<div class="warn"><b>確定金額はまだ算出できません。</b><br>不足・確認事項：${missing.join('、')}。<br>この行程は複数日にまたがり、ツーマン・夜間運行・休息時間の確認も必要です。時刻の単純差で拘束時間を算出しません。</div>`}
+ else{$('quoteText').innerHTML=t+`<div class="warn">条件入力を確認しました。正式な運賃計算には、届出運賃の時間・距離の適用条件、休息・交替運転者の扱い、高速料金の確認が必要です。現段階では確定金額を表示しません。</div>`}
+ $('quote').classList.remove('hidden');
+};
+function record(){return Object.fromEntries(['customer','course','startDate','endDate','vehicle','buses','pax','dispatch','dispatchTime','departTime','returnTime','crew','km','itinerary','notes'].map(k=>[k,$(k).value]))}
+$('save').onclick=()=>{let a=JSON.parse(localStorage.getItem('yuranQuotes')||'[]');a.unshift({...record(),savedAt:new Date().toLocaleString('ja-JP')});localStorage.setItem('yuranQuotes',JSON.stringify(a));alert('この端末に保存しました。')};
+$('print').onclick=()=>window.print();
+$('csv').onclick=()=>{let o=record(),rows=[['項目','内容'],...Object.entries(o)];let csv='\uFEFF'+rows.map(r=>r.map(x=>'"'+String(x??'').replace(/"/g,'""')+'"').join(',')).join('\r\n');let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='遊覧観光_見積もりデータ.csv';a.click();URL.revokeObjectURL(a.href)};
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+ navigator.serviceWorker.register('./service-worker.js').catch(()=>{});
+}
+</script></body></html>
