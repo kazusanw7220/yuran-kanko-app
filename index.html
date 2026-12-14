@@ -51,7 +51,7 @@ h2{font-size:17px;margin:0 0 8px}.small{font-size:12px;color:#6b7782;line-height
 <label>行程・立寄先</label><textarea id="itinerary"></textarea>
 <label>希望事項・備考</label><textarea id="notes"></textarea>
 <label>OCR読み取り原文（誤認識があれば修正できます）</label><textarea id="ocrText" style="min-height:150px;background:#f7f9fb"></textarea><button type="button" class="secondary" id="applyOcr">修正したOCR原文を行程欄に反映</button>
-<div class="warn" id="warning">読み取り内容を確認してください。運賃計算に必要な距離・時間・休息条件などが不足している場合は、確定見積もりを表示しません。</div>
+<div class="warn" id="warning">OCRは誤認識する場合があります。必ず行程表の原本と照合・修正してください。運賃計算に必要な距離・時間・休息条件などが不足している場合は、確定見積もりを表示しません。</div>
 <button id="calc">見積もり条件を確認</button>
 </div>
 <div id="quote" class="card hidden">
@@ -70,26 +70,49 @@ const rates={大型:{h:6920,k:150},中型:{h:5840,k:130},小型:{h:5110,k:120},�
 let lastText='';
 let ocrWorker=null;
 let ocrWorkerPromise=null;
-async function prepareImage(file){
- // iPhone写真の小さな文字を読みやすくするため、長辺を最大3000pxに拡大し、グレースケール・コントラスト補正を行う。
+async function prepareImageTiles(file){
+ // 写真全体を補正した後、細かい文字を読みやすくするため長辺方向を分割してOCRする。
  const url=URL.createObjectURL(file);
  try{
   const img=new Image();
   await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=reject;img.src=url;});
-  const scale=Math.min(2.5,3000/Math.max(img.naturalWidth,img.naturalHeight));
+  const scale=Math.min(2.5,3600/Math.max(img.naturalWidth,img.naturalHeight));
   const w=Math.max(1,Math.round(img.naturalWidth*scale));
   const h=Math.max(1,Math.round(img.naturalHeight*scale));
-  const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;
-  const ctx=canvas.getContext('2d',{willReadFrequently:true});
+  const base=document.createElement('canvas');base.width=w;base.height=h;
+  const ctx=base.getContext('2d',{willReadFrequently:true});
   ctx.fillStyle='#fff';ctx.fillRect(0,0,w,h);ctx.drawImage(img,0,0,w,h);
   const data=ctx.getImageData(0,0,w,h);
   for(let i=0;i<data.data.length;i+=4){
    const y=0.299*data.data[i]+0.587*data.data[i+1]+0.114*data.data[i+2];
-   const v=Math.max(0,Math.min(255,(y-128)*1.35+128));
+   const v=Math.max(0,Math.min(255,(y-128)*1.45+128));
    data.data[i]=data.data[i+1]=data.data[i+2]=v;
   }
   ctx.putImageData(data,0,0);
-  return canvas;
+
+  const tiles=[];
+  if(h>=w*1.15){
+   const count=h>2600?3:2, overlap=Math.round(h*0.07);
+   const tileH=Math.ceil((h+overlap*(count-1))/count);
+   for(let i=0;i<count;i++){
+    const sy=Math.max(0,Math.min(h-tileH,i*(tileH-overlap)));
+    const sh=Math.min(tileH,h-sy);
+    const c=document.createElement('canvas');c.width=w;c.height=sh;
+    c.getContext('2d').drawImage(base,0,sy,w,sh,0,0,w,sh);
+    tiles.push(c);
+   }
+  }else if(w>=h*1.35){
+   const count=w>2600?3:2, overlap=Math.round(w*0.07);
+   const tileW=Math.ceil((w+overlap*(count-1))/count);
+   for(let i=0;i<count;i++){
+    const sx=Math.max(0,Math.min(w-tileW,i*(tileW-overlap)));
+    const sw=Math.min(tileW,w-sx);
+    const c=document.createElement('canvas');c.width=sw;c.height=h;
+    c.getContext('2d').drawImage(base,sx,0,sw,h,0,0,sw,h);
+    tiles.push(c);
+   }
+  }else tiles.push(base);
+  return tiles;
  }finally{URL.revokeObjectURL(url)}
 }
 async function getOcrWorker(){
@@ -175,14 +198,18 @@ $('read').onclick=async()=>{
  try{
   const worker=await getOcrWorker();
   $('status').textContent='写真を解析しています…';
-  const processed=await prepareImage(f);
-  $('status').textContent='画像を補正して日本語を認識しています…';
+  const tiles=await prepareImageTiles(f);
   await worker.setParameters({tessedit_pageseg_mode:'6',preserve_interword_spaces:'1',user_defined_dpi:'300'});
-  const r=await worker.recognize(processed);
-  lastText=r.data.text;
+  const parts=[];
+  for(let i=0;i<tiles.length;i++){
+   $('status').textContent=`画像を分割して日本語を認識しています…（${i+1}/${tiles.length}）`;
+   const r=await worker.recognize(tiles[i]);
+   parts.push(r.data.text.trim());
+  }
+  lastText=parts.filter(Boolean).join('\\n\\n────────\\n\\n');
   $('ocrText').value=lastText;
   const o=extract(lastText);render(o);
-  $('status').textContent='読み取り完了。日付・人数・時刻・行程を確認してから見積もり条件を確認してください。';
+  $('status').textContent='読み取り完了。写真を分割して読み取りました。日付・人数・時刻・行程は必ず原本と照合してください。';
  }catch(e){
   $('status').textContent='OCRの準備または読み取りに失敗しました。通信状態を確認し、Safariでページを開き直して再試行してください。初回の日本語データ取得には時間がかかる場合があります。詳細：'+(e.message||e);
  }finally{
