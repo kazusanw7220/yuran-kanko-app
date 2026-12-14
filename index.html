@@ -28,7 +28,7 @@ h2{font-size:17px;margin:0 0 8px}.small{font-size:12px;color:#6b7782;line-height
 <h2>① 行程表の写真を選択</h2>
 <input id="photo" type="file" accept="image/*">
 <button id="read">写真を読み取る</button>
-<div id="status" class="status">写真を選択してください。初回は日本語OCRデータのダウンロードに数分かかる場合があります。Safariで開き、通信が安定した状態でお試しください。</div>
+<div id="status" class="status">写真を選択してください。小さい文字を読みやすくする画像補正を行ってから日本語OCRで読み取ります。</div>
 </div>
 <div id="result" class="card hidden">
 <h2>② 読み取り結果（必要に応じて修正）</h2>
@@ -50,7 +50,7 @@ h2{font-size:17px;margin:0 0 8px}.small{font-size:12px;color:#6b7782;line-height
 </div>
 <label>行程・立寄先</label><textarea id="itinerary"></textarea>
 <label>希望事項・備考</label><textarea id="notes"></textarea>
-<label>OCR読み取り原文（誤認識があれば確認できます）</label><textarea id="ocrText" readonly style="min-height:110px;background:#f7f9fb"></textarea>
+<label>OCR読み取り原文（誤認識があれば修正できます）</label><textarea id="ocrText" style="min-height:150px;background:#f7f9fb"></textarea><button type="button" class="secondary" id="applyOcr">修正したOCR原文を行程欄に反映</button>
 <div class="warn" id="warning">読み取り内容を確認してください。運賃計算に必要な距離・時間・休息条件などが不足している場合は、確定見積もりを表示しません。</div>
 <button id="calc">見積もり条件を確認</button>
 </div>
@@ -70,6 +70,28 @@ const rates={大型:{h:6920,k:150},中型:{h:5840,k:130},小型:{h:5110,k:120},�
 let lastText='';
 let ocrWorker=null;
 let ocrWorkerPromise=null;
+async function prepareImage(file){
+ // iPhone写真の小さな文字を読みやすくするため、長辺を最大3000pxに拡大し、グレースケール・コントラスト補正を行う。
+ const url=URL.createObjectURL(file);
+ try{
+  const img=new Image();
+  await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=reject;img.src=url;});
+  const scale=Math.min(2.5,3000/Math.max(img.naturalWidth,img.naturalHeight));
+  const w=Math.max(1,Math.round(img.naturalWidth*scale));
+  const h=Math.max(1,Math.round(img.naturalHeight*scale));
+  const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;
+  const ctx=canvas.getContext('2d',{willReadFrequently:true});
+  ctx.fillStyle='#fff';ctx.fillRect(0,0,w,h);ctx.drawImage(img,0,0,w,h);
+  const data=ctx.getImageData(0,0,w,h);
+  for(let i=0;i<data.data.length;i+=4){
+   const y=0.299*data.data[i]+0.587*data.data[i+1]+0.114*data.data[i+2];
+   const v=Math.max(0,Math.min(255,(y-128)*1.35+128));
+   data.data[i]=data.data[i+1]=data.data[i+2]=v;
+  }
+  ctx.putImageData(data,0,0);
+  return canvas;
+ }finally{URL.revokeObjectURL(url)}
+}
 async function getOcrWorker(){
  if(ocrWorker) return ocrWorker;
  if(ocrWorkerPromise) return ocrWorkerPromise;
@@ -141,6 +163,10 @@ function render(o){
  $('chips').innerHTML=[o.startDate&&'日程読み取り',o.vehicle&&'車種読み取り',o.buses&&'台数読み取り',o.departTime&&'出発時刻読み取り',o.returnTime&&'帰着時刻候補'].filter(Boolean).map(x=>`<span class="pill">${x}</span>`).join('');
  $('result').classList.remove('hidden');
 }
+$('applyOcr').onclick=()=>{
+ const o=extract($('ocrText').value);render(o);
+ $('status').textContent='修正したOCR原文を行程欄に反映しました。日付・時刻・行程を確認してください。';
+};
 $('read').onclick=async()=>{
  const f=$('photo').files[0];if(!f){$('status').textContent='先に写真を選択してください。';return}
  $('status').textContent='写真を読み取っています。少しお待ちください…';
@@ -149,7 +175,10 @@ $('read').onclick=async()=>{
  try{
   const worker=await getOcrWorker();
   $('status').textContent='写真を解析しています…';
-  const r=await worker.recognize(f);
+  const processed=await prepareImage(f);
+  $('status').textContent='画像を補正して日本語を認識しています…';
+  await worker.setParameters({tessedit_pageseg_mode:'6',preserve_interword_spaces:'1',user_defined_dpi:'300'});
+  const r=await worker.recognize(processed);
   lastText=r.data.text;
   $('ocrText').value=lastText;
   const o=extract(lastText);render(o);
